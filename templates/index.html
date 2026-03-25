@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>知识图谱可视化</title>
+  <script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: "PingFang SC", "Microsoft YaHei", sans-serif; background: #0f1117; color: #e0e0e0; height: 100vh; display: flex; flex-direction: column; }
+
+    header {
+      padding: 14px 24px;
+      background: #1a1d27;
+      border-bottom: 1px solid #2a2d3e;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    header h1 { font-size: 18px; color: #7eb8f7; font-weight: 600; }
+
+    .upload-area {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-left: auto;
+    }
+    .upload-area label {
+      cursor: pointer;
+      background: #2a2d3e;
+      border: 1px dashed #4a5568;
+      border-radius: 6px;
+      padding: 6px 14px;
+      font-size: 13px;
+      color: #a0aec0;
+      transition: border-color 0.2s;
+    }
+    .upload-area label:hover { border-color: #7eb8f7; color: #7eb8f7; }
+    #file-input { display: none; }
+    #file-names { font-size: 12px; color: #718096; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    #upload-btn {
+      background: #3b82f6;
+      color: white;
+      border: none;
+      border-radius: 6px;
+      padding: 7px 18px;
+      font-size: 13px;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    #upload-btn:hover { background: #2563eb; }
+    #upload-btn:disabled { background: #374151; cursor: not-allowed; }
+
+    #status { font-size: 12px; color: #68d391; }
+
+    .main {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    #graph-container {
+      flex: 1;
+      position: relative;
+      background: #0f1117;
+    }
+
+    #network {
+      width: 100%;
+      height: 100%;
+    }
+
+    #empty-hint {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      text-align: center;
+      color: #4a5568;
+      pointer-events: none;
+    }
+    #empty-hint .icon { font-size: 48px; margin-bottom: 12px; }
+    #empty-hint p { font-size: 14px; }
+
+    #sidebar {
+      width: 360px;
+      background: #1a1d27;
+      border-left: 1px solid #2a2d3e;
+      display: flex;
+      flex-direction: column;
+      transition: width 0.3s;
+      overflow: hidden;
+    }
+    #sidebar.hidden { width: 0; border: none; }
+
+    #sidebar-header {
+      padding: 14px 16px;
+      border-bottom: 1px solid #2a2d3e;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    #sidebar-title { font-size: 14px; font-weight: 600; color: #7eb8f7; }
+    #close-sidebar {
+      background: none;
+      border: none;
+      color: #718096;
+      cursor: pointer;
+      font-size: 18px;
+      line-height: 1;
+    }
+    #close-sidebar:hover { color: #e0e0e0; }
+
+    #sidebar-content {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px;
+    }
+    #sidebar-content::-webkit-scrollbar { width: 4px; }
+    #sidebar-content::-webkit-scrollbar-track { background: transparent; }
+    #sidebar-content::-webkit-scrollbar-thumb { background: #2a2d3e; border-radius: 2px; }
+
+    .para-card {
+      background: #0f1117;
+      border: 1px solid #2a2d3e;
+      border-radius: 8px;
+      padding: 12px;
+      margin-bottom: 10px;
+    }
+    .para-meta {
+      font-size: 11px;
+      color: #718096;
+      margin-bottom: 6px;
+      display: flex;
+      gap: 8px;
+    }
+    .para-meta span {
+      background: #1a2744;
+      color: #7eb8f7;
+      padding: 1px 6px;
+      border-radius: 3px;
+    }
+    .para-text {
+      font-size: 13px;
+      line-height: 1.7;
+      color: #cbd5e0;
+    }
+    .para-text mark {
+      background: #2d4a22;
+      color: #68d391;
+      border-radius: 2px;
+      padding: 0 2px;
+    }
+
+    #loading {
+      display: none;
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(15,17,23,0.8);
+      z-index: 100;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 12px;
+    }
+    #loading.show { display: flex; }
+    .spinner {
+      width: 36px; height: 36px;
+      border: 3px solid #2a2d3e;
+      border-top-color: #3b82f6;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    #loading p { font-size: 14px; color: #a0aec0; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>📊 知识图谱</h1>
+  <div class="upload-area">
+    <label for="file-input">📁 选择文档</label>
+    <input type="file" id="file-input" multiple accept=".pdf,.docx,.doc,.pptx" />
+    <span id="file-names">支持 PDF / Word / PPTX</span>
+    <button id="upload-btn">生成图谱</button>
+    <span id="status"></span>
+  </div>
+</header>
+
+<div class="main">
+  <div id="graph-container">
+    <div id="empty-hint">
+      <div class="icon">🕸️</div>
+      <p>上传文档后，知识图谱将在此呈现</p>
+      <p style="margin-top:6px;font-size:12px;">点击节点可查看原文内容</p>
+    </div>
+    <div id="network"></div>
+  </div>
+
+  <div id="sidebar" class="hidden">
+    <div id="sidebar-header">
+      <span id="sidebar-title">关键词详情</span>
+      <button id="close-sidebar">×</button>
+    </div>
+    <div id="sidebar-content"></div>
+  </div>
+</div>
+
+<div id="loading">
+  <div class="spinner"></div>
+  <p>正在解析文档并构建知识图谱...</p>
+</div>
+
+<script>
+  let network = null;
+
+  const fileInput = document.getElementById("file-input");
+  const fileNames = document.getElementById("file-names");
+  const uploadBtn = document.getElementById("upload-btn");
+  const status = document.getElementById("status");
+  const sidebar = document.getElementById("sidebar");
+  const sidebarTitle = document.getElementById("sidebar-title");
+  const sidebarContent = document.getElementById("sidebar-content");
+  const loading = document.getElementById("loading");
+  const emptyHint = document.getElementById("empty-hint");
+
+  fileInput.addEventListener("change", () => {
+    const names = Array.from(fileInput.files).map(f => f.name).join(", ");
+    fileNames.textContent = names || "支持 PDF / Word / PPTX";
+  });
+
+  uploadBtn.addEventListener("click", async () => {
+    if (!fileInput.files.length) {
+      alert("请先选择文件");
+      return;
+    }
+    const formData = new FormData();
+    for (const f of fileInput.files) formData.append("files", f);
+
+    loading.classList.add("show");
+    uploadBtn.disabled = true;
+    status.textContent = "";
+
+    try {
+      const res = await fetch("/upload", { method: "POST", body: formData });
+      const data = await res.json();
+      if (!res.ok) { alert(data.error); return; }
+
+      status.textContent = `✓ ${data.node_count} 个节点，${data.edge_count} 条边`;
+      emptyHint.style.display = "none";
+      await loadGraph();
+    } catch (e) {
+      alert("上传失败: " + e.message);
+    } finally {
+      loading.classList.remove("show");
+      uploadBtn.disabled = false;
+    }
+  });
+
+  async function loadGraph() {
+    const res = await fetch("/graph");
+    const data = await res.json();
+
+    const nodes = new vis.DataSet(data.nodes.map(n => ({
+      ...n,
+      font: { color: "#e0e0e0", size: 13 },
+      color: {
+        background: nodeColor(n.value),
+        border: "#3b82f6",
+        highlight: { background: "#3b82f6", border: "#7eb8f7" },
+        hover: { background: "#2563eb", border: "#7eb8f7" }
+      },
+      borderWidth: 1.5,
+      shape: "dot",
+      size: Math.max(10, Math.min(40, n.value / 2))
+    })));
+
+    const edges = new vis.DataSet(data.edges.map(e => ({
+      ...e,
+      color: { color: "#2a3a5e", highlight: "#3b82f6", hover: "#3b82f6" },
+      width: Math.min(e.value, 5),
+      smooth: { type: "continuous" }
+    })));
+
+    const container = document.getElementById("network");
+    const options = {
+      physics: {
+        enabled: true,
+        forceAtlas2Based: {
+          gravitationalConstant: -50,
+          centralGravity: 0.01,
+          springLength: 120,
+          springConstant: 0.08
+        },
+        solver: "forceAtlas2Based",
+        stabilization: { iterations: 150 }
+      },
+      interaction: {
+        hover: true,
+        tooltipDelay: 200,
+        zoomView: true,
+        dragView: true
+      }
+    };
+
+    if (network) network.destroy();
+    network = new vis.Network(container, { nodes, edges }, options);
+
+    network.on("click", async (params) => {
+      if (params.nodes.length > 0) {
+        const keyword = params.nodes[0];
+        await showKeywordDetail(keyword);
+      }
+    });
+  }
+
+  async function showKeywordDetail(keyword) {
+    sidebarTitle.textContent = `「${keyword}」相关原文`;
+    sidebarContent.innerHTML = "<p style='color:#718096;font-size:13px;padding:8px'>加载中...</p>";
+    sidebar.classList.remove("hidden");
+
+    const res = await fetch(`/keyword/${encodeURIComponent(keyword)}`);
+    const data = await res.json();
+
+    if (!data.paragraphs.length) {
+      sidebarContent.innerHTML = "<p style='color:#718096;font-size:13px;padding:8px'>未找到相关原文</p>";
+      return;
+    }
+
+    sidebarContent.innerHTML = data.paragraphs.map(p => {
+      const highlighted = p.text.replace(
+        new RegExp(keyword, "g"),
+        `<mark>${keyword}</mark>`
+      );
+      return `
+        <div class="para-card">
+          <div class="para-meta">
+            <span>${p.source}</span>
+            <span>${p.location}</span>
+          </div>
+          <div class="para-text">${highlighted}</div>
+        </div>`;
+    }).join("");
+  }
+
+  function nodeColor(value) {
+    if (value > 60) return "#1e3a5f";
+    if (value > 30) return "#1a2d4a";
+    return "#162035";
+  }
+
+  document.getElementById("close-sidebar").addEventListener("click", () => {
+    sidebar.classList.add("hidden");
+  });
+</script>
+</body>
+</html>
